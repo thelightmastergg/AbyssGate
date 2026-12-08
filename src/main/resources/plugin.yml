@@ -1,0 +1,13 @@
+name: AbyssGate
+version: 1.0.0
+main: it.thehonoredsmp.abyssgate.AbyssGate
+api-version: '1.21'
+depend: [WorldEdit]
+commands:
+  abyssgate:
+    description: Gestione portali dungeon AbyssGate
+    usage: /abyssgate <spawn|restore|bossdefeated|status>
+    permission: abyssgate.admin
+permissions:
+  abyssgate.admin:
+    default: op
