@@ -15,6 +15,7 @@ import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.CuboidRegion;
 import com.sk89q.worldedit.session.ClipboardHolder;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -72,9 +73,40 @@ public final class AbyssGate extends JavaPlugin {
         try (ClipboardReader reader = format.getReader(new FileInputStream(file))) { return reader.read(); }
     }
 
+    private Material glassForRank(String rank) {
+        return switch (rank) {
+            case "E" -> Material.LIME_STAINED_GLASS;
+            case "D" -> Material.BLUE_STAINED_GLASS;
+            case "C" -> Material.LIGHT_BLUE_STAINED_GLASS;
+            case "B" -> Material.PURPLE_STAINED_GLASS;
+            case "A" -> Material.RED_STAINED_GLASS;
+            case "S" -> Material.YELLOW_STAINED_GLASS;
+            case "SS" -> Material.DARK_RED_STAINED_GLASS;
+            case "SSS" -> Material.BLACK_STAINED_GLASS;
+            default -> Material.LIME_STAINED_GLASS;
+        };
+    }
+
+    // Central 6x5 gate aperture identified in SkullNPv12-63.schem.
+    // SSS gets a dark-red frame with a black core.
+    private void placeColoredCore(World world, int x, int y, int z, String rank) {
+        Material glass = glassForRank(rank);
+        for (int dx = 0; dx < 6; dx++) {
+            for (int dy = 0; dy < 5; dy++) {
+                Material block = glass;
+                if (rank.equals("SSS")) {
+                    boolean edge = dx == 0 || dx == 5 || dy == 0 || dy == 4;
+                    block = edge ? Material.DARK_RED_STAINED_GLASS : Material.BLACK_STAINED_GLASS;
+                }
+                world.getBlockAt(x + 34 + dx, y + 26 + dy, z + 35).setType(block, false);
+            }
+        }
+    }
+
     private void paste(World world, int x, int y, int z, String rank) throws Exception {
+        File schematicFile = new File(Bukkit.getWorldContainer(), "plugins/WorldEdit/schematics/SkullNPv12-63.schem");
         if (!backupFile.exists()) {
-            Clipboard source = readSchematic(new File(Bukkit.getWorldContainer(), "plugins/WorldEdit/schematics/SkullNPv12-63.schem"));
+            Clipboard source = readSchematic(schematicFile);
             BlockVector3 min = BlockVector3.at(x, y, z);
             BlockVector3 max = min.add(source.getDimensions()).subtract(BlockVector3.ONE);
             CuboidRegion region = new CuboidRegion(BukkitAdapter.adapt(world), min, max);
@@ -87,10 +119,11 @@ public final class AbyssGate extends JavaPlugin {
             File parent = backupFile.getParentFile(); if (!parent.exists()) parent.mkdirs();
             try (ClipboardWriter writer = BuiltInClipboardFormat.SPONGE_SCHEMATIC.getWriter(new FileOutputStream(backupFile))) { writer.write(backup); }
         }
-        Clipboard schematic = readSchematic(new File(Bukkit.getWorldContainer(), "plugins/WorldEdit/schematics/SkullNPv12-63.schem"));
+        Clipboard schematic = readSchematic(schematicFile);
         try (EditSession edit = WorldEdit.getInstance().newEditSession(BukkitAdapter.adapt(world))) {
             Operations.complete(new ClipboardHolder(schematic).createPaste(edit).to(BlockVector3.at(x, y, z)).ignoreAirBlocks(false).build());
         }
+        placeColoredCore(world, x, y, z, rank);
         state.set("active", true); state.set("boss-defeated", false); state.set("world", world.getName());
         state.set("x", x); state.set("y", y); state.set("z", z); state.set("rank", rank); saveState();
     }
