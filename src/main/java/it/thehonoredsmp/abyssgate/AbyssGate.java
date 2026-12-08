@@ -87,18 +87,19 @@ public final class AbyssGate extends JavaPlugin {
         };
     }
 
-    // Central 6x5 gate aperture identified in SkullNPv12-63.schem.
-    // SSS gets a dark-red frame with a black core.
+    // Apertura reale rilevata nella schematic SkullNPv12-63.schem:
+    // cornice di ossidiana a Z=30, con interno X=30..42 e Y=4..24.
+    // SSS usa vetro nero con bordo rosso.
     private void placeColoredCore(World world, int x, int y, int z, String rank) {
         Material glass = glassForRank(rank);
-        for (int dx = 0; dx < 6; dx++) {
-            for (int dy = 0; dy < 5; dy++) {
+        for (int dx = 0; dx < 13; dx++) {
+            for (int dy = 0; dy < 21; dy++) {
                 Material block = glass;
                 if (rank.equals("SSS")) {
-                    boolean edge = dx == 0 || dx == 5 || dy == 0 || dy == 4;
+                    boolean edge = dx == 0 || dx == 12 || dy == 0 || dy == 20;
                     block = edge ? Material.RED_STAINED_GLASS : Material.BLACK_STAINED_GLASS;
                 }
-                world.getBlockAt(x + 34 + dx, y + 26 + dy, z + 35).setType(block, false);
+                world.getBlockAt(x + 30 + dx, y + 4 + dy, z + 30).setType(block, false);
             }
         }
     }
