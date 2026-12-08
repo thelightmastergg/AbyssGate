@@ -81,7 +81,7 @@ public final class AbyssGate extends JavaPlugin {
             case "B" -> Material.PURPLE_STAINED_GLASS;
             case "A" -> Material.RED_STAINED_GLASS;
             case "S" -> Material.YELLOW_STAINED_GLASS;
-            case "SS" -> Material.DARK_RED_STAINED_GLASS;
+            case "SS" -> Material.RED_STAINED_GLASS;
             case "SSS" -> Material.BLACK_STAINED_GLASS;
             default -> Material.LIME_STAINED_GLASS;
         };
@@ -96,7 +96,7 @@ public final class AbyssGate extends JavaPlugin {
                 Material block = glass;
                 if (rank.equals("SSS")) {
                     boolean edge = dx == 0 || dx == 5 || dy == 0 || dy == 4;
-                    block = edge ? Material.DARK_RED_STAINED_GLASS : Material.BLACK_STAINED_GLASS;
+                    block = edge ? Material.RED_STAINED_GLASS : Material.BLACK_STAINED_GLASS;
                 }
                 world.getBlockAt(x + 34 + dx, y + 26 + dy, z + 35).setType(block, false);
             }
