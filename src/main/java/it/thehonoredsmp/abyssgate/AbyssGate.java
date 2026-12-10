@@ -31,6 +31,15 @@ public final class AbyssGate extends JavaPlugin {
     private File dataDir, backupFile, stateFile;
     private YamlConfiguration state;
 
+    // First passage: WorldEdit floor corners are (138,109,268) and (146,109,268).
+    // The barrier starts one block above the floor and is 10 blocks high.
+    private static final String GATE_WORLD = "DungeonWorld";
+    private static final int GATE_MIN_X = 138;
+    private static final int GATE_MAX_X = 146;
+    private static final int GATE_MIN_Y = 110;
+    private static final int GATE_MAX_Y = 119;
+    private static final int GATE_Z = 268;
+
     @Override public void onEnable() {
         dataDir = getDataFolder();
         if (!dataDir.exists()) dataDir.mkdirs();
@@ -43,6 +52,27 @@ public final class AbyssGate extends JavaPlugin {
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 1 && args[0].equalsIgnoreCase("status")) {
             sender.sendMessage("§5[AbyssGate] §7Active: §f" + state.getBoolean("active") + " §7| Boss defeated: §f" + state.getBoolean("boss-defeated"));
+            return true;
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("gate")) {
+            if (!args[1].equalsIgnoreCase("close") && !args[1].equalsIgnoreCase("open")) {
+                sender.sendMessage("§eUsa: /abyssgate gate <close|open>");
+                return true;
+            }
+            World gateWorld = Bukkit.getWorld(GATE_WORLD);
+            if (gateWorld == null) {
+                sender.sendMessage("§c[AbyssGate] Mondo " + GATE_WORLD + " non caricato.");
+                return true;
+            }
+            boolean close = args[1].equalsIgnoreCase("close");
+            try {
+                setFirstGate(gateWorld, close);
+                sender.sendMessage(close
+                    ? "§5[AbyssGate] Prima barriera chiusa con vetro viola."
+                    : "§a[AbyssGate] Prima barriera aperta.");
+            } catch (IllegalStateException ex) {
+                sender.sendMessage("§c[AbyssGate] " + ex.getMessage());
+            }
             return true;
         }
         if (args.length == 1 && args[0].equalsIgnoreCase("restore")) {
@@ -64,8 +94,39 @@ public final class AbyssGate extends JavaPlugin {
             } catch (Exception ex) { sender.sendMessage("§c[AbyssGate] Errore: " + ex.getMessage()); getLogger().severe(ex.toString()); }
             return true;
         }
-        sender.sendMessage("§eUsa: /abyssgate spawn <mondo> <x> <y> <z> <rank> | restore | bossdefeated | status");
+        sender.sendMessage("§eUsa: /abyssgate spawn <mondo> <x> <y> <z> <rank> | gate <close|open> | restore | bossdefeated | status");
         return true;
+    }
+
+    private void setFirstGate(World world, boolean close) {
+        if (close) {
+            // Safety check: never overwrite the dungeon walls or decorations.
+            for (int x = GATE_MIN_X; x <= GATE_MAX_X; x++) {
+                for (int y = GATE_MIN_Y; y <= GATE_MAX_Y; y++) {
+                    Material type = world.getBlockAt(x, y, GATE_Z).getType();
+                    if (type != Material.AIR && type != Material.PURPLE_STAINED_GLASS) {
+                        throw new IllegalStateException("Blocco non vuoto trovato a " + x + " " + y + " " + GATE_Z
+                            + " (" + type + "). Non ho modificato nulla.");
+                    }
+                }
+            }
+            for (int x = GATE_MIN_X; x <= GATE_MAX_X; x++) {
+                for (int y = GATE_MIN_Y; y <= GATE_MAX_Y; y++) {
+                    world.getBlockAt(x, y, GATE_Z).setType(Material.PURPLE_STAINED_GLASS, false);
+                }
+            }
+            state.set("first-gate-closed", true);
+        } else {
+            for (int x = GATE_MIN_X; x <= GATE_MAX_X; x++) {
+                for (int y = GATE_MIN_Y; y <= GATE_MAX_Y; y++) {
+                    if (world.getBlockAt(x, y, GATE_Z).getType() == Material.PURPLE_STAINED_GLASS) {
+                        world.getBlockAt(x, y, GATE_Z).setType(Material.AIR, false);
+                    }
+                }
+            }
+            state.set("first-gate-closed", false);
+        }
+        saveState();
     }
 
     private Clipboard readSchematic(File file) throws Exception {
@@ -87,9 +148,7 @@ public final class AbyssGate extends JavaPlugin {
         };
     }
 
-    // Apertura reale rilevata nella schematic SkullNPv12-63.schem:
-    // cornice di ossidiana a Z=30, con interno X=30..42 e Y=4..24.
-    // SSS usa vetro nero con bordo rosso.
+    // Portal aperture in SkullNPv12-63.schem.
     private void placeColoredCore(World world, int x, int y, int z, String rank) {
         Material glass = glassForRank(rank);
         for (int dx = 0; dx < 13; dx++) {
