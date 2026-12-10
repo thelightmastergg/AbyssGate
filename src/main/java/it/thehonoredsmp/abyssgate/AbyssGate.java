@@ -75,11 +75,10 @@ public final class AbyssGate extends JavaPlugin implements Listener {
                 return true;
             }
             if (args[1].equalsIgnoreCase("start")) {
-                String rank = args.length >= 3 ? args[2].toUpperCase(Locale.ROOT) : "E";
-                startRoom1(sender, rank);
+                startRoom1(sender);
                 return true;
             }
-            sender.sendMessage("§eUsa: /abyssgate room1 <start [rank]|status>");
+            sender.sendMessage("§eUsa: /abyssgate room1 <start|room1 <start|status>");
             return true;
         }
         if (args.length == 1 && args[0].equalsIgnoreCase("status")) {
@@ -126,16 +125,21 @@ public final class AbyssGate extends JavaPlugin implements Listener {
             } catch (Exception ex) { sender.sendMessage("§c[AbyssGate] Errore: " + ex.getMessage()); getLogger().severe(ex.toString()); }
             return true;
         }
-        sender.sendMessage("§eUsa: /abyssgate spawn <mondo> <x> <y> <z> <rank> | gate <close|open> | room1 <start [rank]|status> | restore | bossdefeated | status");
+        sender.sendMessage("§eUsa: /abyssgate spawn <mondo> <x> <y> <z> <rank> | gate <close|open> | room1 <start [rank]|room1 <start|status> | restore | bossdefeated | status");
         return true;
     }
 
-    private void startRoom1(CommandSender sender, String rank) {
+    private void startRoom1(CommandSender sender) {
         World world = Bukkit.getWorld(GATE_WORLD);
         if (world == null) {
             sender.sendMessage("§c[AbyssGate] Mondo " + GATE_WORLD + " non caricato.");
             return;
         }
+        if (!state.getBoolean("active")) {
+            sender.sendMessage("§c[AbyssGate] Non c'è una dungeon attiva. Il grado viene assegnato quando viene generato il portale.");
+            return;
+        }
+        String rank = state.getString("rank", "").toUpperCase(Locale.ROOT);
         int count;
         double health;
         double damage;
