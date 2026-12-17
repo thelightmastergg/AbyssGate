@@ -330,6 +330,7 @@ public final class AbyssGate extends JavaPlugin implements Listener {
                 lore.add("§8Reliquia unica di AbyssGate.");
             }
             meta.setLore(lore);
+            meta.setItemModel(new NamespacedKey("thehonoredsmp", "relic_" + rank.toLowerCase(Locale.ROOT)));
             meta.getPersistentDataContainer().set(portalRewardKey, PersistentDataType.STRING, rank);
             item.setItemMeta(meta);
         }
