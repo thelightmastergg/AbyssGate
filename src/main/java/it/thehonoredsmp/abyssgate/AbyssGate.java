@@ -35,6 +35,7 @@ import org.bukkit.entity.Husk;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
@@ -59,6 +60,7 @@ public final class AbyssGate extends JavaPlugin implements Listener {
     private NamespacedKey shadowWarriorKey, room2MobKey, room3MobKey, room4MobKey, monarchKey;
     private BossBar monarchBar;
     private UUID monarchId;
+    private static final long DUNGEON_DURATION_MILLIS = 4L * 60L * 60L * 1000L;
 
     // First passage: WorldEdit floor corners are (138,109,268) and (146,109,268).
     // The barrier starts one block above the floor and is 10 blocks high.
@@ -90,6 +92,9 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         monarchKey = new NamespacedKey(this, "shadow_monarch");
         startMonarchBarTask();
         Bukkit.getPluginManager().registerEvents(this, this);
+        // Absolute wall-clock expiry: downtime is included, not paused.
+        Bukkit.getScheduler().runTaskLater(this, this::checkDungeonExpiry, 40L);
+        Bukkit.getScheduler().runTaskTimer(this, this::checkDungeonExpiry, 1200L, 1200L);
         getLogger().info("AbyssGate ready. WorldEdit schematic helper enabled.");
     }
 
@@ -323,7 +328,7 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         if(dead.getPersistentDataContainer().has(room3MobKey,PersistentDataType.BYTE)) room="room3";
         else if(dead.getPersistentDataContainer().has(room4MobKey,PersistentDataType.BYTE)) room="room4";
         else if(dead.getPersistentDataContainer().has(monarchKey,PersistentDataType.BYTE)){
-            state.set("boss.started",false); state.set("boss-defeated",true); saveState();
+            state.set("boss.started",false); state.set("boss.completed",true); state.set("boss-defeated",true); saveState();
             if(monarchBar!=null) monarchBar.removeAll();
             for(org.bukkit.entity.Player p:dead.getWorld().getPlayers()) p.sendMessage("§6§lSHADOW MONARCH SCONFITTO!");
             return;
@@ -333,7 +338,7 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         if(!active.isEmpty() || !state.getBoolean(room+".started"))return;
         World w=Bukkit.getWorld(GATE_WORLD); if(w!=null) {
             if(room.equals("room3")) setGatePlane(w,67,77,192,192,false,"terza"); else setGatePlane(w,101,101,140,150,false,"quarta");
-            state.set(room+".started",false); saveState();
+            state.set(room+".started",false); state.set(room+".completed",true); saveState();
             for(org.bukkit.entity.Player p:w.getPlayers()) p.sendMessage("§a§lSTANZA "+(room.equals("room3")?"3":"4")+" COMPLETATA! §7La barriera si è aperta.");
         }
     }
@@ -464,6 +469,7 @@ public final class AbyssGate extends JavaPlugin implements Listener {
             try {
                 setSecondGate(world, false);
                 state.set("room2.started", false);
+                state.set("room2.completed", true);
                 saveState();
                 for (org.bukkit.entity.Player player : world.getPlayers())
                     player.sendMessage("§a§lCATACOMBS COMPLETATE! §7La barriera verso Abyss Shrine si è aperta.");
@@ -487,6 +493,7 @@ public final class AbyssGate extends JavaPlugin implements Listener {
             try {
                 setFirstGate(world, false);
                 state.set("room1.started", false);
+                state.set("room1.completed", true);
                 saveState();
                 for (org.bukkit.entity.Player player : world.getPlayers()) {
                     player.sendMessage("§a§lENTRANCE COMPLETATA! §7La barriera viola si è aperta.");
@@ -726,8 +733,12 @@ public final class AbyssGate extends JavaPlugin implements Listener {
             Operations.complete(new ClipboardHolder(schematic).createPaste(edit).to(BlockVector3.at(x, y, z)).ignoreAirBlocks(false).build());
         }
         placeColoredCore(world, x, y, z, rank);
-        state.set("active", true); state.set("boss-defeated", false); state.set("world", world.getName());
-        state.set("x", x); state.set("y", y); state.set("z", z); state.set("rank", rank); saveState();
+        resetDungeonProgress();
+        state.set("active", true); state.set("boss-defeated", false); state.set("boss.completed", false);
+        state.set("world", world.getName()); state.set("x", x); state.set("y", y); state.set("z", z);
+        state.set("rank", rank); state.set("created-at", System.currentTimeMillis());
+        state.set("expires-at", System.currentTimeMillis() + DUNGEON_DURATION_MILLIS);
+        saveState();
     }
 
     private void restore() throws Exception {
@@ -739,7 +750,98 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         try (EditSession edit = WorldEdit.getInstance().newEditSession(BukkitAdapter.adapt(world))) {
             Operations.complete(new ClipboardHolder(backup).createPaste(edit).to(backup.getOrigin()).ignoreAirBlocks(false).build());
         }
-        backupFile.delete(); state.set("active", false); state.set("boss-defeated", false); state.set("world", null); saveState();
+        backupFile.delete();
+        resetDungeonProgress();
+        state.set("active", false); state.set("boss-defeated", false); state.set("expires-at", 0L);
+        state.set("world", null); saveState();
+    }
+
+
+    // Starts each chamber automatically when a player enters it, in sequence.
+    @EventHandler
+    public void onDungeonRoomEnter(PlayerMoveEvent event) {
+        if (event.getTo() == null) return;
+        Location from = event.getFrom();
+        Location to = event.getTo();
+        if (from.getBlockX() == to.getBlockX() && from.getBlockY() == to.getBlockY()
+            && from.getBlockZ() == to.getBlockZ()) return;
+        if (!to.getWorld().getName().equals(GATE_WORLD) || !state.getBoolean("active")) return;
+
+        if (inside(to, 142, 291, 20) && !state.getBoolean("room1.completed")
+            && !state.getBoolean("room1.started")) {
+            startRoom1(event.getPlayer());
+        } else if (inside(to, 142, 220, 23) && state.getBoolean("room1.completed")
+            && !state.getBoolean("room2.completed") && !state.getBoolean("room2.started")) {
+            startRoom2(event.getPlayer());
+        } else if (inside(to, 73, 221, 25) && state.getBoolean("room2.completed")
+            && !state.getBoolean("room3.completed") && !state.getBoolean("room3.started")) {
+            startWaveRoom(event.getPlayer(), 3);
+        } else if (inside(to, 73, 146, 27) && state.getBoolean("room3.completed")
+            && !state.getBoolean("room4.completed") && !state.getBoolean("room4.started")) {
+            startWaveRoom(event.getPlayer(), 4);
+        } else if (inside(to, 168, 145, 45) && state.getBoolean("room4.completed")
+            && !state.getBoolean("boss-defeated") && !state.getBoolean("boss.started")) {
+            startMonarch(event.getPlayer());
+        }
+    }
+
+    private boolean inside(Location loc, int centerX, int centerZ, int radius) {
+        double dx = loc.getX() - (centerX + 0.5);
+        double dz = loc.getZ() - (centerZ + 0.5);
+        return dx * dx + dz * dz <= (double) radius * radius;
+    }
+
+    private void resetDungeonProgress() {
+        for (int room = 1; room <= 4; room++) {
+            String key = "room" + room;
+            state.set(key + ".started", false);
+            state.set(key + ".completed", false);
+            state.set(key + ".active-mobs", new ArrayList<String>());
+        }
+        state.set("boss.started", false);
+        state.set("boss.completed", false);
+        state.set("boss.uuid", null);
+        state.set("boss.army-count", 0);
+        monarchId = null;
+        if (monarchBar != null) { monarchBar.removeAll(); monarchBar = null; }
+    }
+
+    // Runs on startup and every minute. System.currentTimeMillis() means the timer
+    // continues while the Minecraft server is offline.
+    private void checkDungeonExpiry() {
+        if (!state.getBoolean("active")) return;
+        long expiresAt = state.getLong("expires-at", 0L);
+        if (expiresAt <= 0L) {
+            // Legacy active portals receive a one-time four-hour deadline.
+            expiresAt = System.currentTimeMillis() + DUNGEON_DURATION_MILLIS;
+            state.set("expires-at", expiresAt);
+            saveState();
+            getLogger().warning("Legacy active dungeon had no expiry timestamp; starting a 4-hour timer now.");
+            return;
+        }
+        if (System.currentTimeMillis() < expiresAt) return;
+
+        World dungeonWorld = Bukkit.getWorld(GATE_WORLD);
+        if (dungeonWorld != null) {
+            for (Entity entity : dungeonWorld.getEntities()) {
+                var pdc = entity.getPersistentDataContainer();
+                if (pdc.has(shadowWarriorKey, PersistentDataType.BYTE)
+                    || pdc.has(room2MobKey, PersistentDataType.BYTE)
+                    || pdc.has(room3MobKey, PersistentDataType.BYTE)
+                    || pdc.has(room4MobKey, PersistentDataType.BYTE)
+                    || pdc.has(monarchKey, PersistentDataType.BYTE)) {
+                    entity.remove();
+                }
+            }
+        }
+        try {
+            restore();
+            getLogger().info("Dungeon expired after its 4-hour real-time timer. Portal area restored and dungeon mobs cleared.");
+            if (dungeonWorld != null) for (org.bukkit.entity.Player player : dungeonWorld.getPlayers())
+                player.sendMessage("§5§lIL PORTALE SI È CHIUSO §7La dungeon è scaduta.");
+        } catch (Exception ex) {
+            getLogger().severe("Dungeon timer expired, but cleanup failed: " + ex.getMessage());
+        }
     }
 
     private void saveState() { try { state.save(stateFile); } catch (Exception e) { getLogger().severe("Could not save state: " + e.getMessage()); } }
