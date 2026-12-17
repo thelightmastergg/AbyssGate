@@ -9,14 +9,12 @@ commands:
     description: Gestione portali dungeon AbyssGate
     usage: /abyssgate <spawn|restore|bossdefeated|status>
     permission: abyssgate.admin
-permissions:
-  abyssgate.admin:
-    default: op
-
   rankup:
     description: Promozione rank tramite reliquie e denaro
     usage: /rankup <giocatore> <rank>
     permission: abyssgate.rankup.admin
-
+permissions:
+  abyssgate.admin:
+    default: op
   abyssgate.rankup.admin:
     default: op
