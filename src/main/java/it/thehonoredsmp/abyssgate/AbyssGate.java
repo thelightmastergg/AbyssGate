@@ -39,6 +39,7 @@ import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -61,6 +62,7 @@ public final class AbyssGate extends JavaPlugin implements Listener {
     private NamespacedKey shadowWarriorKey, room2MobKey, room3MobKey, room4MobKey, monarchKey;
     private BossBar monarchBar;
     private UUID monarchId;
+    private NamespacedKey portalRewardKey;
     private static final long DUNGEON_DURATION_MILLIS = 4L * 60L * 60L * 1000L;
 
     // First passage: WorldEdit floor corners are (138,109,268) and (146,109,268).
@@ -91,6 +93,7 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         room3MobKey = new NamespacedKey(this, "room3_shadow_mob");
         room4MobKey = new NamespacedKey(this, "room4_shadow_mob");
         monarchKey = new NamespacedKey(this, "shadow_monarch");
+        portalRewardKey = new NamespacedKey(this, "abyss_rank_reward");
         startMonarchBarTask();
         Bukkit.getPluginManager().registerEvents(this, this);
         // Absolute wall-clock expiry: downtime is included, not paused.
@@ -295,6 +298,43 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         sender.sendMessage("§5§l"+spawned+" GUERRIERI DELL'OMBRA §7sono apparsi insieme al boss nella Throne Room!");
     }
 
+    private ItemStack createRankReward(String rank) {
+        Material material;
+        String name;
+        String rarity;
+        String color;
+        switch (rank) {
+            case "E" -> { material = Material.AMETHYST_SHARD; name = "Scheggia d'Ombra"; rarity = "COMUNE"; color = "§7"; }
+            case "D" -> { material = Material.PRISMARINE_CRYSTALS; name = "Nucleo d'Ombra"; rarity = "NON COMUNE"; color = "§a"; }
+            case "C" -> { material = Material.ECHO_SHARD; name = "Essenza Abissale"; rarity = "RARO"; color = "§9"; }
+            case "B" -> { material = Material.ENDER_EYE; name = "Cristallo del Vuoto"; rarity = "EPICO"; color = "§b"; }
+            case "A" -> { material = Material.AMETHYST_CLUSTER; name = "Sigillo del Monarca"; rarity = "EPICO"; color = "§5"; }
+            case "S" -> { material = Material.NETHER_STAR; name = "Frammento del Trono"; rarity = "LEGGENDARIO"; color = "§6"; }
+            case "SS" -> { material = Material.DRAGON_BREATH; name = "Anima del Monarca"; rarity = "MITICO"; color = "§c"; }
+            case "SSS" -> { material = Material.HEART_OF_THE_SEA; name = "Cuore dello Shadow Monarch"; rarity = "TRASCENDENTE"; color = "§5"; }
+            default -> { material = Material.AMETHYST_SHARD; name = "Scheggia d'Ombra"; rarity = "COMUNE"; color = "§7"; }
+        }
+        ItemStack item = new ItemStack(material, 1);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName(color + "§l" + name);
+            List<String> lore = new ArrayList<>();
+            lore.add("§7Ricompensa del boss finale");
+            lore.add("§7Dungeon rank: " + color + "§l" + rank);
+            lore.add("§7Rarità: " + color + rarity);
+            if (rank.equals("SSS")) {
+                lore.add("§5§lOGGETTO ESCLUSIVO SSS");
+                lore.add("§dIl cuore del Re delle Ombre.");
+            } else {
+                lore.add("§8Un frammento del potere del Monarca.");
+            }
+            meta.setLore(lore);
+            meta.getPersistentDataContainer().set(portalRewardKey, PersistentDataType.STRING, rank);
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
     private int rankPower(String rank){
         return switch(rank){case "E"->1;case "D"->2;case "C"->3;case "B"->4;case "A"->5;case "S"->6;case "SS"->7;case "SSS"->8;default->1;};
     }
@@ -328,10 +368,18 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         String room=null;
         if(dead.getPersistentDataContainer().has(room3MobKey,PersistentDataType.BYTE)) room="room3";
         else if(dead.getPersistentDataContainer().has(room4MobKey,PersistentDataType.BYTE)) room="room4";
-        else if(dead.getPersistentDataContainer().has(monarchKey,PersistentDataType.BYTE)){
+        else if(dead.getPersistentDataContainer().has(monarchKey,PersistentDataType.BYTE)
+            || (dead.getCustomName() != null && dead.getCustomName().contains("SHADOW MONARCH"))){
+            if (state.getBoolean("boss-defeated")) return;
+            String rank = state.getString("rank", "E").toUpperCase(Locale.ROOT);
             state.set("boss.started",false); state.set("boss.completed",true); state.set("boss-defeated",true); saveState();
             if(monarchBar!=null) monarchBar.removeAll();
-            for(org.bukkit.entity.Player p:dead.getWorld().getPlayers()) p.sendMessage("§6§lSHADOW MONARCH SCONFITTO!");
+            ItemStack reward = createRankReward(rank);
+            event.getDrops().add(reward);
+            Bukkit.broadcastMessage("§6§lSHADOW MONARCH SCONFITTO! §7Dungeon rank §f" + rank + "§7: ha lasciato §r" + reward.getItemMeta().getDisplayName() + "§7!");
+            for (org.bukkit.entity.Player p : dead.getWorld().getPlayers()) {
+                p.sendTitle("§6§lBOSS SCONFITTO", "§eHai ottenuto: " + reward.getItemMeta().getDisplayName(), 10, 70, 20);
+            }
             return;
         }
         if(room==null)return;
@@ -766,6 +814,20 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         Location to = event.getTo();
         if (from.getBlockX() == to.getBlockX() && from.getBlockY() == to.getBlockY()
             && from.getBlockZ() == to.getBlockZ()) return;
+
+        // The colored stained-glass aperture is the entrance trigger in the portal structure.
+        if (state.getBoolean("active") && isInsidePortalAperture(to) && !isInsidePortalAperture(from)) {
+            World dungeon = Bukkit.getWorld(GATE_WORLD);
+            if (dungeon == null) {
+                event.getPlayer().sendMessage("§c[AbyssGate] Il mondo DungeonWorld non è caricato.");
+                return;
+            }
+            Location entrance = new Location(dungeon, 142.5, 110.0, 291.5, 180.0f, 0.0f);
+            event.getPlayer().sendMessage("§5§lPORTALE ABISSALE §7- Dungeon rank §d" + state.getString("rank", "E"));
+            event.getPlayer().teleport(entrance);
+            return;
+        }
+
         if (!to.getWorld().getName().equals(GATE_WORLD) || !state.getBoolean("active")) return;
 
         if (inside(to, 142, 291, 20) && !state.getBoolean("room1.completed")
@@ -784,6 +846,17 @@ public final class AbyssGate extends JavaPlugin implements Listener {
             && !state.getBoolean("boss-defeated") && !state.getBoolean("boss.started")) {
             startMonarch(event.getPlayer());
         }
+    }
+
+    private boolean isInsidePortalAperture(Location loc) {
+        String portalWorld = state.getString("world", "");
+        if (loc.getWorld() == null || !loc.getWorld().getName().equals(portalWorld)) return false;
+        int x = state.getInt("x");
+        int y = state.getInt("y");
+        int z = state.getInt("z");
+        return loc.getBlockX() >= x + 30 && loc.getBlockX() <= x + 42
+            && loc.getBlockY() >= y + 4 && loc.getBlockY() <= y + 24
+            && Math.abs(loc.getZ() - (z + 30.5)) <= 1.35;
     }
 
     private boolean inside(Location loc, int centerX, int centerZ, int radius) {
