@@ -94,6 +94,7 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         room4MobKey = new NamespacedKey(this, "room4_shadow_mob");
         monarchKey = new NamespacedKey(this, "shadow_monarch");
         portalRewardKey = new NamespacedKey(this, "abyss_rank_reward");
+        if (getCommand("rankup") != null) getCommand("rankup").setExecutor(new RankUpCommand(this, portalRewardKey));
         startMonarchBarTask();
         Bukkit.getPluginManager().registerEvents(this, this);
         // Absolute wall-clock expiry: downtime is included, not paused.
@@ -304,29 +305,29 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         String rarity;
         String color;
         switch (rank) {
-            case "E" -> { material = Material.AMETHYST_SHARD; name = "Scheggia d'Ombra"; rarity = "COMUNE"; color = "§7"; }
-            case "D" -> { material = Material.PRISMARINE_CRYSTALS; name = "Nucleo d'Ombra"; rarity = "NON COMUNE"; color = "§a"; }
-            case "C" -> { material = Material.ECHO_SHARD; name = "Essenza Abissale"; rarity = "RARO"; color = "§9"; }
-            case "B" -> { material = Material.ENDER_EYE; name = "Cristallo del Vuoto"; rarity = "EPICO"; color = "§b"; }
-            case "A" -> { material = Material.AMETHYST_CLUSTER; name = "Sigillo del Monarca"; rarity = "EPICO"; color = "§5"; }
-            case "S" -> { material = Material.NETHER_STAR; name = "Frammento del Trono"; rarity = "LEGGENDARIO"; color = "§6"; }
-            case "SS" -> { material = Material.DRAGON_BREATH; name = "Anima del Monarca"; rarity = "MITICO"; color = "§c"; }
-            case "SSS" -> { material = Material.HEART_OF_THE_SEA; name = "Cuore dello Shadow Monarch"; rarity = "TRASCENDENTE"; color = "§5"; }
-            default -> { material = Material.AMETHYST_SHARD; name = "Scheggia d'Ombra"; rarity = "COMUNE"; color = "§7"; }
+            case "E" -> { material = Material.AMETHYST_SHARD; name = "Pietra dell'Ombra"; rarity = "COMUNE"; color = "§7"; }
+            case "D" -> { material = Material.PRISMARINE_CRYSTALS; name = "Sigillo Maledetto"; rarity = "NON COMUNE"; color = "§a"; }
+            case "C" -> { material = Material.ECHO_SHARD; name = "Anima Cristallizzata"; rarity = "RARO"; color = "§9"; }
+            case "B" -> { material = Material.ENDER_EYE; name = "Occhio Dimensionale"; rarity = "EPICO"; color = "§b"; }
+            case "A" -> { material = Material.AMETHYST_CLUSTER; name = "Corona del Sovrano"; rarity = "EPICO"; color = "§5"; }
+            case "S" -> { material = Material.NETHER_STAR; name = "Reliquia del Trono"; rarity = "LEGGENDARIO"; color = "§6"; }
+            case "SS" -> { material = Material.DRAGON_BREATH; name = "Cuore dell'Abisso"; rarity = "MITICO"; color = "§c"; }
+            case "SSS" -> { material = Material.HEART_OF_THE_SEA; name = "Cuore del Monarca delle Ombre"; rarity = "TRASCENDENTE"; color = "§5"; }
+            default -> { material = Material.AMETHYST_SHARD; name = "Pietra dell'Ombra"; rarity = "COMUNE"; color = "§7"; }
         }
         ItemStack item = new ItemStack(material, 1);
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
             meta.setDisplayName(color + "§l" + name);
             List<String> lore = new ArrayList<>();
-            lore.add("§7Ricompensa del boss finale");
-            lore.add("§7Dungeon rank: " + color + "§l" + rank);
+            lore.add("§7Reliquia ottenuta dal boss finale");
+            lore.add("§7Grado dungeon: " + color + "§l" + rank);
             lore.add("§7Rarità: " + color + rarity);
             if (rank.equals("SSS")) {
-                lore.add("§5§lOGGETTO ESCLUSIVO SSS");
-                lore.add("§dIl cuore del Re delle Ombre.");
+                lore.add("§5§lESCLUSIVA THE HONORED ONE");
+                lore.add("§dIl cuore autentico del Monarca delle Ombre.");
             } else {
-                lore.add("§8Un frammento del potere del Monarca.");
+                lore.add("§8Reliquia unica di AbyssGate.");
             }
             meta.setLore(lore);
             meta.getPersistentDataContainer().set(portalRewardKey, PersistentDataType.STRING, rank);
