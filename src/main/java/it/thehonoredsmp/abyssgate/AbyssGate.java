@@ -15,6 +15,16 @@ import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.CuboidRegion;
 import com.sk89q.worldedit.session.ClipboardHolder;
 import org.bukkit.Bukkit;
+import org.bukkit.BossBar;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Witch;
+import org.bukkit.entity.Evoker;
+import org.bukkit.entity.Vindicator;
+import org.bukkit.entity.WitherSkeleton;
+import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
@@ -46,7 +56,9 @@ import java.util.UUID;
 public final class AbyssGate extends JavaPlugin implements Listener {
     private File dataDir, backupFile, stateFile;
     private YamlConfiguration state;
-    private NamespacedKey shadowWarriorKey, room2MobKey;
+    private NamespacedKey shadowWarriorKey, room2MobKey, room3MobKey, room4MobKey, monarchKey;
+    private BossBar monarchBar;
+    private UUID monarchId;
 
     // First passage: WorldEdit floor corners are (138,109,268) and (146,109,268).
     // The barrier starts one block above the floor and is 10 blocks high.
@@ -73,6 +85,10 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         state = YamlConfiguration.loadConfiguration(stateFile);
         shadowWarriorKey = new NamespacedKey(this, "room1_shadow_warrior");
         room2MobKey = new NamespacedKey(this, "room2_shadow_mob");
+        room3MobKey = new NamespacedKey(this, "room3_shadow_mob");
+        room4MobKey = new NamespacedKey(this, "room4_shadow_mob");
+        monarchKey = new NamespacedKey(this, "shadow_monarch");
+        startMonarchBarTask();
         Bukkit.getPluginManager().registerEvents(this, this);
         getLogger().info("AbyssGate ready. WorldEdit schematic helper enabled.");
     }
@@ -105,6 +121,18 @@ public final class AbyssGate extends JavaPlugin implements Listener {
             }
             sender.sendMessage("§eUsa: /abyssgate room2 <start|status>");
             return true;
+        }
+        if (args.length >= 2 && args[0].equalsIgnoreCase("room3")) {
+            if (args[1].equalsIgnoreCase("status")) { showRoomStatus(sender, "room3", "Abyss Shrine"); return true; }
+            if (args[1].equalsIgnoreCase("start")) { startWaveRoom(sender, 3); return true; }
+        }
+        if (args.length >= 2 && args[0].equalsIgnoreCase("room4")) {
+            if (args[1].equalsIgnoreCase("status")) { showRoomStatus(sender, "room4", "Guardian Hall"); return true; }
+            if (args[1].equalsIgnoreCase("start")) { startWaveRoom(sender, 4); return true; }
+        }
+        if (args.length >= 2 && args[0].equalsIgnoreCase("boss")) {
+            if (args[1].equalsIgnoreCase("status")) { sender.sendMessage("§5[AbyssGate] §7Shadow Monarch: §f" + (state.getBoolean("boss.started") ? "attivo" : "in attesa") + " §7| Sconfitto: §f" + state.getBoolean("boss-defeated")); return true; }
+            if (args[1].equalsIgnoreCase("start")) { startMonarch(sender); return true; }
         }
         if (args.length == 1 && args[0].equalsIgnoreCase("status")) {
             sender.sendMessage("§5[AbyssGate] §7Active: §f" + state.getBoolean("active") + " §7| Boss defeated: §f" + state.getBoolean("boss-defeated"));
@@ -152,6 +180,124 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         }
         sender.sendMessage("§eUsa: /abyssgate spawn <mondo> <x> <y> <z> <rank> | gate <close|open> | room1 <start [rank]|room1 <start|status> | restore | bossdefeated | status");
         return true;
+    }
+
+
+    private void showRoomStatus(CommandSender sender, String key, String name) {
+        List<String> mobs = state.getStringList(key + ".active-mobs");
+        sender.sendMessage("§5[AbyssGate] §7" + name + ": §f" + (state.getBoolean(key + ".started") ? "in corso" : "in attesa") + " §7| Mob rimasti: §f" + mobs.size());
+    }
+
+    private void startWaveRoom(CommandSender sender, int room) {
+        String key = "room" + room;
+        World world = Bukkit.getWorld(GATE_WORLD);
+        if (world == null || !state.getBoolean("active")) { sender.sendMessage("§c[AbyssGate] Dungeon non attiva o mondo non caricato."); return; }
+        String rank = state.getString("rank", "E").toUpperCase(Locale.ROOT);
+        int count = switch (rank) { case "E" -> 5; case "D" -> 6; case "C" -> 7; case "B" -> 8; case "A" -> 9; case "S" -> 10; case "SS" -> 11; case "SSS" -> 12; default -> 0; };
+        if (count == 0) { sender.sendMessage("§c[AbyssGate] Rank non valido."); return; }
+        List<String> old = state.getStringList(key + ".active-mobs");
+        if (state.getBoolean(key + ".started") && !old.isEmpty()) { sender.sendMessage("§c[AbyssGate] Stanza già attiva. Mob rimasti: " + old.size()); return; }
+        int cx = 73, cz = room == 3 ? 221 : 146;
+        List<Location> spots = findSafeSpots(world, cx, cz, room == 3 ? 12 : 14, count);
+        if (spots.size() < count) { sender.sendMessage("§c[AbyssGate] Punti sicuri insufficienti nella stanza. Nessuna modifica eseguita."); return; }
+        try {
+            if (room == 3) setGatePlane(world,67,77,192,192,true,"terza"); else setGatePlane(world,101,101,140,150,true,"quarta");
+            List<String> ids = new ArrayList<>();
+            double hp = 28 + count * 1.5;
+            for (int i=0;i<count;i++) {
+                LivingEntity mob;
+                if (room == 3) mob = (i % 3 == 0) ? world.spawn(spots.get(i), Evoker.class) : world.spawn(spots.get(i), Witch.class);
+                else mob = (i % 3 == 0) ? world.spawn(spots.get(i), WitherSkeleton.class) : world.spawn(spots.get(i), Vindicator.class);
+                mob.setCustomName(room == 3 ? (i % 3 == 0 ? "§5§lShadow Mage" : "§d§lAbyss Witch") : (i % 3 == 0 ? "§8§lDark Knight" : "§c§lGuardian"));
+                mob.setCustomNameVisible(true); mob.setPersistent(true); mob.setRemoveWhenFarAway(false); mob.setGlowing(true);
+                AttributeInstance max = mob.getAttribute(Attribute.MAX_HEALTH);
+                if (max != null) { max.setBaseValue(hp); mob.setHealth(hp); }
+                AttributeInstance attack = mob.getAttribute(Attribute.ATTACK_DAMAGE);
+                if (attack != null) attack.setBaseValue(room == 3 ? 6.0 : 7.0);
+                mob.getPersistentDataContainer().set(room == 3 ? room3MobKey : room4MobKey, PersistentDataType.BYTE, (byte)1);
+                ids.add(mob.getUniqueId().toString());
+            }
+            state.set(key + ".active-mobs", ids); state.set(key + ".started", true); state.set(key + ".rank", rank); saveState();
+            sender.sendMessage("§5[AbyssGate] §d" + (room == 3 ? "Abyss Shrine" : "Guardian Hall") + " avviata! §f" + count + " mob §d(rank " + rank + ").");
+        } catch (Exception ex) { sender.sendMessage("§c[AbyssGate] Errore: " + ex.getMessage()); getLogger().severe(ex.toString()); }
+    }
+
+    private List<Location> findSafeSpots(World world, int cx, int cz, int radius, int count) {
+        List<Location> out = new ArrayList<>();
+        for (int r=0; r<=radius && out.size()<count; r+=2) for (int dx=-r; dx<=r && out.size()<count; dx+=2) for (int dz=-r; dz<=r && out.size()<count; dz+=2) {
+            if (Math.max(Math.abs(dx),Math.abs(dz)) != r || dx*dx+dz*dz > radius*radius) continue;
+            for (int y=109; y<=130; y++) if (world.getBlockAt(cx+dx,y-1,cz+dz).getType().isSolid() && world.getBlockAt(cx+dx,y,cz+dz).isPassable() && world.getBlockAt(cx+dx,y+1,cz+dz).isPassable()) {
+                out.add(new Location(world,cx+dx+0.5,y,cz+dz+0.5)); break;
+            }
+        }
+        return out;
+    }
+
+    private void setGatePlane(World w,int minX,int maxX,int minZ,int maxZ,boolean close,String label) {
+        if (close) for(int x=minX;x<=maxX;x++) for(int z=minZ;z<=maxZ;z++) for(int y=110;y<=119;y++) {
+            Material m=w.getBlockAt(x,y,z).getType();
+            if(m!=Material.AIR && m!=Material.PURPLE_STAINED_GLASS) throw new IllegalStateException("Blocco non vuoto alla barriera "+label+" ("+x+" "+y+" "+z+": "+m+").");
+        }
+        for(int x=minX;x<=maxX;x++) for(int z=minZ;z<=maxZ;z++) for(int y=110;y<=119;y++) {
+            if(close) w.getBlockAt(x,y,z).setType(Material.PURPLE_STAINED_GLASS,false);
+            else if(w.getBlockAt(x,y,z).getType()==Material.PURPLE_STAINED_GLASS) w.getBlockAt(x,y,z).setType(Material.AIR,false);
+        }
+    }
+
+    private void startMonarch(CommandSender sender) {
+        World w=Bukkit.getWorld(GATE_WORLD);
+        if(w==null || !state.getBoolean("active")) { sender.sendMessage("§c[AbyssGate] Dungeon non attiva o mondo non caricato."); return; }
+        if(state.getBoolean("boss-defeated")) { sender.sendMessage("§c[AbyssGate] Il Shadow Monarch è già stato sconfitto."); return; }
+        if(state.getBoolean("boss.started")) { sender.sendMessage("§c[AbyssGate] Il boss è già attivo."); return; }
+        List<Location> spots=findSafeSpots(w,168,145,5,1);
+        if(spots.isEmpty()) { sender.sendMessage("§c[AbyssGate] Non trovo un punto sicuro per il boss nella Throne Room."); return; }
+        WitherSkeleton boss=w.spawn(spots.get(0),WitherSkeleton.class);
+        String rank=state.getString("rank","E");
+        double hp=switch(rank){case "E"->350;case "D"->500;case "C"->700;case "B"->950;case "A"->1250;case "S"->1700;case "SS"->2300;case "SSS"->3200;default->500;};
+        boss.setCustomName("§4§lSHADOW MONARCH"); boss.setCustomNameVisible(true); boss.setPersistent(true); boss.setRemoveWhenFarAway(false); boss.setGlowing(true);
+        AttributeInstance max=boss.getAttribute(Attribute.MAX_HEALTH); if(max!=null){max.setBaseValue(hp);boss.setHealth(hp);}
+        AttributeInstance attack=boss.getAttribute(Attribute.ATTACK_DAMAGE); if(attack!=null) attack.setBaseValue(12.0);
+        EntityEquipment eq=boss.getEquipment(); if(eq!=null){eq.setHelmet(new ItemStack(Material.NETHERITE_HELMET));eq.setChestplate(new ItemStack(Material.NETHERITE_CHESTPLATE));eq.setLeggings(new ItemStack(Material.NETHERITE_LEGGINGS));eq.setBoots(new ItemStack(Material.NETHERITE_BOOTS));eq.setItemInMainHand(new ItemStack(Material.NETHERITE_SWORD));eq.setHelmetDropChance(0);eq.setChestplateDropChance(0);eq.setLeggingsDropChance(0);eq.setBootsDropChance(0);eq.setItemInMainHandDropChance(0);}
+        boss.getPersistentDataContainer().set(monarchKey,PersistentDataType.BYTE,(byte)1);
+        monarchId=boss.getUniqueId(); state.set("boss.uuid",monarchId.toString()); state.set("boss.started",true); saveState();
+        monarchBar=Bukkit.createBossBar("§4§lSHADOW MONARCH §7- Rank "+rank,BarColor.PURPLE,BarStyle.SEGMENTED_10);
+        sender.sendMessage("§4§lIL SHADOW MONARCH SI È RISVEGLIATO!");
+    }
+
+    private void startMonarchBarTask() {
+        new BukkitRunnable(){ public void run(){
+            if(monarchBar==null || monarchId==null) return;
+            Entity e=Bukkit.getEntity(monarchId);
+            if(!(e instanceof LivingEntity boss) || !boss.isValid()){ monarchBar.removeAll(); return; }
+            AttributeInstance a=boss.getAttribute(Attribute.MAX_HEALTH);
+            double max=a==null?boss.getHealth():a.getValue();
+            monarchBar.setProgress(Math.max(0.0,Math.min(1.0,boss.getHealth()/max)));
+            for(World world:Bukkit.getWorlds()) for(org.bukkit.entity.Player p:world.getPlayers()) {
+                boolean inside=world.getName().equals(GATE_WORLD) && p.getLocation().distanceSquared(boss.getLocation())<=48*48;
+                if(inside) monarchBar.addPlayer(p); else monarchBar.removePlayer(p);
+            }
+        }}.runTaskTimer(this,20L,20L);
+    }
+
+    @EventHandler public void onFinalRoomMobDeath(EntityDeathEvent event) {
+        Entity dead=event.getEntity();
+        String room=null;
+        if(dead.getPersistentDataContainer().has(room3MobKey,PersistentDataType.BYTE)) room="room3";
+        else if(dead.getPersistentDataContainer().has(room4MobKey,PersistentDataType.BYTE)) room="room4";
+        else if(dead.getPersistentDataContainer().has(monarchKey,PersistentDataType.BYTE)){
+            state.set("boss.started",false); state.set("boss-defeated",true); saveState();
+            if(monarchBar!=null) monarchBar.removeAll();
+            for(org.bukkit.entity.Player p:dead.getWorld().getPlayers()) p.sendMessage("§6§lSHADOW MONARCH SCONFITTO!");
+            return;
+        }
+        if(room==null)return;
+        List<String> active=state.getStringList(room+".active-mobs"); active.remove(dead.getUniqueId().toString()); state.set(room+".active-mobs",active); saveState();
+        if(!active.isEmpty() || !state.getBoolean(room+".started"))return;
+        World w=Bukkit.getWorld(GATE_WORLD); if(w!=null) {
+            if(room.equals("room3")) setGatePlane(w,67,77,192,192,false,"terza"); else setGatePlane(w,101,101,140,150,false,"quarta");
+            state.set(room+".started",false); saveState();
+            for(org.bukkit.entity.Player p:w.getPlayers()) p.sendMessage("§a§lSTANZA "+(room.equals("room3")?"3":"4")+" COMPLETATA! §7La barriera si è aperta.");
+        }
     }
 
     private void startRoom1(CommandSender sender) {
