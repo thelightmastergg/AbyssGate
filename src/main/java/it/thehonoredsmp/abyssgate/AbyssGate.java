@@ -20,6 +20,8 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.entity.Zombie;
+import org.bukkit.entity.Skeleton;
+import org.bukkit.entity.Husk;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDeathEvent;
@@ -44,7 +46,7 @@ import java.util.UUID;
 public final class AbyssGate extends JavaPlugin implements Listener {
     private File dataDir, backupFile, stateFile;
     private YamlConfiguration state;
-    private NamespacedKey shadowWarriorKey;
+    private NamespacedKey shadowWarriorKey, room2MobKey;
 
     // First passage: WorldEdit floor corners are (138,109,268) and (146,109,268).
     // The barrier starts one block above the floor and is 10 blocks high.
@@ -55,6 +57,14 @@ public final class AbyssGate extends JavaPlugin implements Listener {
     private static final int GATE_MAX_Y = 119;
     private static final int GATE_Z = 268;
 
+    // Catacombs -> Abyss Shrine doorway, selected by the owner:
+    // x=117, y=110..119, z=215..225.
+    private static final int GATE2_X = 117;
+    private static final int GATE2_MIN_Y = 110;
+    private static final int GATE2_MAX_Y = 119;
+    private static final int GATE2_MIN_Z = 215;
+    private static final int GATE2_MAX_Z = 225;
+
     @Override public void onEnable() {
         dataDir = getDataFolder();
         if (!dataDir.exists()) dataDir.mkdirs();
@@ -62,6 +72,7 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         stateFile = new File(dataDir, "state.yml");
         state = YamlConfiguration.loadConfiguration(stateFile);
         shadowWarriorKey = new NamespacedKey(this, "room1_shadow_warrior");
+        room2MobKey = new NamespacedKey(this, "room2_shadow_mob");
         Bukkit.getPluginManager().registerEvents(this, this);
         getLogger().info("AbyssGate ready. WorldEdit schematic helper enabled.");
     }
@@ -79,6 +90,20 @@ public final class AbyssGate extends JavaPlugin implements Listener {
                 return true;
             }
             sender.sendMessage("§eUsa: /abyssgate room1 <start|room1 <start|status>");
+            return true;
+        }
+        if (args.length >= 2 && args[0].equalsIgnoreCase("room2")) {
+            if (args[1].equalsIgnoreCase("status")) {
+                List<String> active = state.getStringList("room2.active-mobs");
+                sender.sendMessage("§5[AbyssGate] §7Catacombs: §f" + (state.getBoolean("room2.started") ? "in corso" : "in attesa")
+                    + " §7| Rank: §f" + state.getString("room2.rank", state.getString("rank", "E")) + " §7| Mob rimasti: §f" + active.size());
+                return true;
+            }
+            if (args[1].equalsIgnoreCase("start")) {
+                startRoom2(sender);
+                return true;
+            }
+            sender.sendMessage("§eUsa: /abyssgate room2 <start|status>");
             return true;
         }
         if (args.length == 1 && args[0].equalsIgnoreCase("status")) {
@@ -243,6 +268,28 @@ public final class AbyssGate extends JavaPlugin implements Listener {
     }
 
     @EventHandler
+    public void onRoom2MobDeath(EntityDeathEvent event) {
+        if (!event.getEntity().getPersistentDataContainer().has(room2MobKey, PersistentDataType.BYTE)) return;
+        List<String> active = state.getStringList("room2.active-mobs");
+        active.remove(event.getEntity().getUniqueId().toString());
+        state.set("room2.active-mobs", active);
+        saveState();
+        if (!active.isEmpty() || !state.getBoolean("room2.started")) return;
+        World world = Bukkit.getWorld(GATE_WORLD);
+        if (world != null) {
+            try {
+                setSecondGate(world, false);
+                state.set("room2.started", false);
+                saveState();
+                for (org.bukkit.entity.Player player : world.getPlayers())
+                    player.sendMessage("§a§lCATACOMBS COMPLETATE! §7La barriera verso Abyss Shrine si è aperta.");
+            } catch (Exception ex) {
+                getLogger().severe("Could not open Catacombs gate after wave: " + ex);
+            }
+        }
+    }
+
+    @EventHandler
     public void onShadowWarriorDeath(EntityDeathEvent event) {
         if (!event.getEntity().getPersistentDataContainer().has(shadowWarriorKey, PersistentDataType.BYTE)) return;
         List<String> active = state.getStringList("room1.active-mobs");
@@ -264,6 +311,149 @@ public final class AbyssGate extends JavaPlugin implements Listener {
                 getLogger().severe("Could not open Entrance gate after the wave: " + ex);
             }
         }
+    }
+
+
+    private void startRoom2(CommandSender sender) {
+        World world = Bukkit.getWorld(GATE_WORLD);
+        if (world == null) {
+            sender.sendMessage("§c[AbyssGate] Mondo " + GATE_WORLD + " non caricato.");
+            return;
+        }
+        if (!state.getBoolean("active")) {
+            sender.sendMessage("§c[AbyssGate] Nessun dungeon attivo.");
+            return;
+        }
+        String rank = state.getString("rank", "").toUpperCase(Locale.ROOT);
+        int count;
+        double health;
+        double damage;
+        double speed;
+        switch (rank) {
+            case "E" -> { count = 6; health = 22.0; damage = 4.0; speed = 0.27; }
+            case "D" -> { count = 8; health = 25.0; damage = 4.5; speed = 0.28; }
+            case "C" -> { count = 10; health = 28.0; damage = 5.0; speed = 0.29; }
+            case "B" -> { count = 12; health = 31.0; damage = 5.5; speed = 0.30; }
+            case "A" -> { count = 14; health = 34.0; damage = 6.0; speed = 0.31; }
+            case "S" -> { count = 16; health = 38.0; damage = 6.5; speed = 0.32; }
+            case "SS" -> { count = 18; health = 42.0; damage = 7.0; speed = 0.33; }
+            case "SSS" -> { count = 20; health = 46.0; damage = 7.5; speed = 0.34; }
+            default -> { sender.sendMessage("§c[AbyssGate] Rank non valido."); return; }
+        }
+        List<String> previous = state.getStringList("room2.active-mobs");
+        if (state.getBoolean("room2.started") && !previous.isEmpty()) {
+            sender.sendMessage("§c[AbyssGate] Catacombs già attiva. Mob rimasti: " + previous.size());
+            return;
+        }
+        List<Location> locations = findRoom2SpawnLocations(world, count);
+        if (locations.size() < count) {
+            sender.sendMessage("§c[AbyssGate] Non trovo " + count + " punti sicuri nelle Catacombs. Nessuna modifica eseguita.");
+            return;
+        }
+        try {
+            setSecondGate(world, true);
+            List<String> activeIds = new ArrayList<>();
+            int archers = (count + 1) / 2;
+            for (int i = 0; i < count; i++) {
+                boolean archer = i < archers;
+                if (archer) {
+                    Skeleton mob = world.spawn(locations.get(i), Skeleton.class);
+                    mob.setCustomName("§5§lShadow Archer");
+                    mob.setCustomNameVisible(true);
+                    mob.setPersistent(true);
+                    mob.setRemoveWhenFarAway(false);
+                    mob.setGlowing(true);
+                    mob.getAttribute(Attribute.MAX_HEALTH).setBaseValue(health);
+                    mob.setHealth(health);
+                    mob.getAttribute(Attribute.MOVEMENT_SPEED).setBaseValue(speed);
+                    EntityEquipment eq = mob.getEquipment();
+                    if (eq != null) {
+                        eq.setHelmet(new ItemStack(Material.CHAINMAIL_HELMET));
+                        eq.setChestplate(new ItemStack(Material.CHAINMAIL_CHESTPLATE));
+                        eq.setItemInMainHand(new ItemStack(Material.BOW));
+                        eq.setHelmetDropChance(0f); eq.setChestplateDropChance(0f); eq.setItemInMainHandDropChance(0f);
+                    }
+                    mob.getPersistentDataContainer().set(room2MobKey, PersistentDataType.BYTE, (byte) 1);
+                    activeIds.add(mob.getUniqueId().toString());
+                } else {
+                    Husk mob = world.spawn(locations.get(i), Husk.class);
+                    mob.setCustomName("§8§lShadow Assassin");
+                    mob.setCustomNameVisible(true);
+                    mob.setPersistent(true);
+                    mob.setRemoveWhenFarAway(false);
+                    mob.setGlowing(true);
+                    mob.getAttribute(Attribute.MAX_HEALTH).setBaseValue(health * 0.85);
+                    mob.setHealth(health * 0.85);
+                    mob.getAttribute(Attribute.ATTACK_DAMAGE).setBaseValue(damage);
+                    mob.getAttribute(Attribute.MOVEMENT_SPEED).setBaseValue(speed + 0.08);
+                    EntityEquipment eq = mob.getEquipment();
+                    if (eq != null) {
+                        eq.setHelmet(new ItemStack(Material.CHAINMAIL_HELMET));
+                        eq.setChestplate(new ItemStack(Material.CHAINMAIL_CHESTPLATE));
+                        eq.setItemInMainHand(new ItemStack(Material.IRON_SWORD));
+                        eq.setHelmetDropChance(0f); eq.setChestplateDropChance(0f); eq.setItemInMainHandDropChance(0f);
+                    }
+                    mob.getPersistentDataContainer().set(room2MobKey, PersistentDataType.BYTE, (byte) 1);
+                    activeIds.add(mob.getUniqueId().toString());
+                }
+            }
+            state.set("room2.active-mobs", activeIds);
+            state.set("room2.rank", rank);
+            state.set("room2.started", true);
+            saveState();
+            sender.sendMessage("§5[AbyssGate] §dCatacombs avviate! §f" + archers + " Shadow Archers e " + (count - archers) + " Shadow Assassins §d(rank " + rank + ").");
+            sender.sendMessage("§7La barriera viola si aprirà quando saranno sconfitti tutti.");
+        } catch (Exception ex) {
+            sender.sendMessage("§c[AbyssGate] Errore durante l'avvio Catacombs: " + ex.getMessage());
+            getLogger().severe(ex.toString());
+        }
+    }
+
+    private List<Location> findRoom2SpawnLocations(World world, int count) {
+        List<Location> locations = new ArrayList<>();
+        int centerX = 142;
+        int centerZ = 220;
+        for (int radius = 0; radius <= 15 && locations.size() < count; radius += 2) {
+            for (int dx = -radius; dx <= radius && locations.size() < count; dx += 2) {
+                for (int dz = -radius; dz <= radius && locations.size() < count; dz += 2) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != radius || dx * dx + dz * dz > 225) continue;
+                    for (int y = 109; y <= 125; y++) {
+                        if (world.getBlockAt(centerX + dx, y - 1, centerZ + dz).getType().isSolid()
+                            && world.getBlockAt(centerX + dx, y, centerZ + dz).isPassable()
+                            && world.getBlockAt(centerX + dx, y + 1, centerZ + dz).isPassable()) {
+                            locations.add(new Location(world, centerX + dx + 0.5, y, centerZ + dz + 0.5));
+                            break;
+                        }
+                    }
+                    if (locations.size() >= count) break;
+                }
+            }
+        }
+        return locations;
+    }
+
+    private void setSecondGate(World world, boolean close) {
+        if (close) {
+            for (int y = GATE2_MIN_Y; y <= GATE2_MAX_Y; y++) {
+                for (int z = GATE2_MIN_Z; z <= GATE2_MAX_Z; z++) {
+                    Material type = world.getBlockAt(GATE2_X, y, z).getType();
+                    if (type != Material.AIR && type != Material.PURPLE_STAINED_GLASS) {
+                        throw new IllegalStateException("Blocco non vuoto alla seconda barriera (" + GATE2_X + " " + y + " " + z + ": " + type + "). Non ho modificato nulla.");
+                    }
+                }
+            }
+            for (int y = GATE2_MIN_Y; y <= GATE2_MAX_Y; y++)
+                for (int z = GATE2_MIN_Z; z <= GATE2_MAX_Z; z++)
+                    world.getBlockAt(GATE2_X, y, z).setType(Material.PURPLE_STAINED_GLASS, false);
+            state.set("second-gate-closed", true);
+        } else {
+            for (int y = GATE2_MIN_Y; y <= GATE2_MAX_Y; y++)
+                for (int z = GATE2_MIN_Z; z <= GATE2_MAX_Z; z++)
+                    if (world.getBlockAt(GATE2_X, y, z).getType() == Material.PURPLE_STAINED_GLASS)
+                        world.getBlockAt(GATE2_X, y, z).setType(Material.AIR, false);
+            state.set("second-gate-closed", false);
+        }
+        saveState();
     }
 
     private void setFirstGate(World world, boolean close) {
