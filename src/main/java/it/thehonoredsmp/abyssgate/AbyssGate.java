@@ -193,7 +193,7 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         World world = Bukkit.getWorld(GATE_WORLD);
         if (world == null || !state.getBoolean("active")) { sender.sendMessage("§c[AbyssGate] Dungeon non attiva o mondo non caricato."); return; }
         String rank = state.getString("rank", "E").toUpperCase(Locale.ROOT);
-        int count = switch (rank) { case "E" -> 5; case "D" -> 6; case "C" -> 7; case "B" -> 8; case "A" -> 9; case "S" -> 10; case "SS" -> 11; case "SSS" -> 12; default -> 0; };
+        int count = switch (rank) { case "E" -> 8; case "D" -> 10; case "C" -> 12; case "B" -> 14; case "A" -> 16; case "S" -> 18; case "SS" -> 20; case "SSS" -> 22; default -> 0; };
         if (count == 0) { sender.sendMessage("§c[AbyssGate] Rank non valido."); return; }
         List<String> old = state.getStringList(key + ".active-mobs");
         if (state.getBoolean(key + ".started") && !old.isEmpty()) { sender.sendMessage("§c[AbyssGate] Stanza già attiva. Mob rimasti: " + old.size()); return; }
@@ -249,19 +249,57 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         if(w==null || !state.getBoolean("active")) { sender.sendMessage("§c[AbyssGate] Dungeon non attiva o mondo non caricato."); return; }
         if(state.getBoolean("boss-defeated")) { sender.sendMessage("§c[AbyssGate] Il Shadow Monarch è già stato sconfitto."); return; }
         if(state.getBoolean("boss.started")) { sender.sendMessage("§c[AbyssGate] Il boss è già attivo."); return; }
-        List<Location> spots=findSafeSpots(w,168,145,5,1);
-        if(spots.isEmpty()) { sender.sendMessage("§c[AbyssGate] Non trovo un punto sicuro per il boss nella Throne Room."); return; }
-        WitherSkeleton boss=w.spawn(spots.get(0),WitherSkeleton.class);
-        String rank=state.getString("rank","E");
+        String rank=state.getString("rank","E").toUpperCase(Locale.ROOT);
+        int armyCount=switch(rank){case "E"->12;case "D"->16;case "C"->20;case "B"->24;case "A"->28;case "S"->32;case "SS"->36;case "SSS"->40;default->0;};
+        if(armyCount==0){sender.sendMessage("§c[AbyssGate] Rank non valido.");return;}
+        List<Location> spots=findSafeSpots(w,168,145,30,armyCount+1);
+        if(spots.size()<armyCount+1) { sender.sendMessage("§c[AbyssGate] Non trovo abbastanza punti sicuri nella Throne Room: servono "+(armyCount+1)+". Nessuno spawn eseguito."); return; }
         double hp=switch(rank){case "E"->350;case "D"->500;case "C"->700;case "B"->950;case "A"->1250;case "S"->1700;case "SS"->2300;case "SSS"->3200;default->500;};
+        WitherSkeleton boss=w.spawn(spots.get(0),WitherSkeleton.class);
         boss.setCustomName("§4§lSHADOW MONARCH"); boss.setCustomNameVisible(true); boss.setPersistent(true); boss.setRemoveWhenFarAway(false); boss.setGlowing(true);
         AttributeInstance max=boss.getAttribute(Attribute.MAX_HEALTH); if(max!=null){max.setBaseValue(hp);boss.setHealth(hp);}
         AttributeInstance attack=boss.getAttribute(Attribute.ATTACK_DAMAGE); if(attack!=null) attack.setBaseValue(12.0);
         EntityEquipment eq=boss.getEquipment(); if(eq!=null){eq.setHelmet(new ItemStack(Material.NETHERITE_HELMET));eq.setChestplate(new ItemStack(Material.NETHERITE_CHESTPLATE));eq.setLeggings(new ItemStack(Material.NETHERITE_LEGGINGS));eq.setBoots(new ItemStack(Material.NETHERITE_BOOTS));eq.setItemInMainHand(new ItemStack(Material.NETHERITE_SWORD));eq.setHelmetDropChance(0);eq.setChestplateDropChance(0);eq.setLeggingsDropChance(0);eq.setBootsDropChance(0);eq.setItemInMainHandDropChance(0);}
         boss.getPersistentDataContainer().set(monarchKey,PersistentDataType.BYTE,(byte)1);
-        monarchId=boss.getUniqueId(); state.set("boss.uuid",monarchId.toString()); state.set("boss.started",true); saveState();
+        monarchId=boss.getUniqueId();
+        int spawned=0;
+        for(int i=0;i<armyCount;i++){
+            Location loc=spots.get(i+1);
+            int type=i%7;
+            LivingEntity mob;
+            String name;
+            switch(type){
+                case 0 -> { Zombie m=w.spawn(loc,Zombie.class); m.setAdult(); name="§5§lShadow Warrior"; mob=m; equipMob(m,Material.IRON_HELMET,Material.IRON_CHESTPLATE,Material.IRON_SWORD); }
+                case 1 -> { Skeleton m=w.spawn(loc,Skeleton.class); name="§5§lShadow Archer"; mob=m; equipMob(m,Material.CHAINMAIL_HELMET,Material.CHAINMAIL_CHESTPLATE,Material.BOW); }
+                case 2 -> { Husk m=w.spawn(loc,Husk.class); name="§8§lShadow Assassin"; mob=m; equipMob(m,Material.CHAINMAIL_HELMET,Material.CHAINMAIL_CHESTPLATE,Material.IRON_SWORD); }
+                case 3 -> { Evoker m=w.spawn(loc,Evoker.class); name="§5§lShadow Mage"; mob=m; }
+                case 4 -> { Witch m=w.spawn(loc,Witch.class); name="§d§lAbyss Witch"; mob=m; }
+                case 5 -> { WitherSkeleton m=w.spawn(loc,WitherSkeleton.class); name="§8§lDark Knight"; mob=m; equipMob(m,Material.IRON_HELMET,Material.IRON_CHESTPLATE,Material.IRON_SWORD); }
+                default -> { Vindicator m=w.spawn(loc,Vindicator.class); name="§c§lGuardian"; mob=m; }
+            }
+            mob.setCustomName(name); mob.setCustomNameVisible(true); mob.setPersistent(true); mob.setRemoveWhenFarAway(false); mob.setGlowing(true);
+            double mobHp=28.0+rankPower(rank)*5.0;
+            AttributeInstance mobMax=mob.getAttribute(Attribute.MAX_HEALTH); if(mobMax!=null){mobMax.setBaseValue(mobHp);mob.setHealth(mobHp);}
+            AttributeInstance mobAttack=mob.getAttribute(Attribute.ATTACK_DAMAGE); if(mobAttack!=null)mobAttack.setBaseValue(5.0+rankPower(rank)*0.8);
+            spawned++;
+        }
+        state.set("boss.uuid",monarchId.toString()); state.set("boss.started",true); state.set("boss.army-count",spawned); saveState();
         monarchBar=Bukkit.createBossBar("§4§lSHADOW MONARCH §7- Rank "+rank,BarColor.PURPLE,BarStyle.SEGMENTED_10);
         sender.sendMessage("§4§lIL SHADOW MONARCH SI È RISVEGLIATO!");
+        sender.sendMessage("§5§l"+spawned+" GUERRIERI DELL'OMBRA §7sono apparsi insieme al boss nella Throne Room!");
+    }
+
+    private int rankPower(String rank){
+        return switch(rank){case "E"->1;case "D"->2;case "C"->3;case "B"->4;case "A"->5;case "S"->6;case "SS"->7;case "SSS"->8;default->1;};
+    }
+
+    private void equipMob(LivingEntity mob,Material helmet,Material chest,Material weapon){
+        EntityEquipment eq=mob.getEquipment();
+        if(eq==null)return;
+        eq.setHelmet(new ItemStack(helmet)); eq.setChestplate(new ItemStack(chest));
+        if(weapon==Material.BOW)eq.setItemInMainHand(new ItemStack(Material.BOW));
+        else eq.setItemInMainHand(new ItemStack(weapon));
+        eq.setHelmetDropChance(0f);eq.setChestplateDropChance(0f);eq.setItemInMainHandDropChance(0f);
     }
 
     private void startMonarchBarTask() {
