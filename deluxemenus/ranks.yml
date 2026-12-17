@@ -1,0 +1,128 @@
+menu_title: '&8&l✦ &6&lRANK PROGRESSION &8&l✦'
+open_command:
+  - ranks
+size: 45
+
+items:
+  monster:
+    material: ROTTEN_FLESH
+    slot: 10
+    display_name: '&7&lMONSTER'
+    lore:
+      - '&7Required rank: DOG'
+      - '&eRequired relic: &7Pietra dell''Ombra (E)'
+      - '&ePrice: &6$50,000'
+      - ''
+      - '&aClick to promote'
+    left_click_commands:
+      - '[console] rankup %player_name% monster'
+      - '[close]'
+
+  vip:
+    material: GOLD_INGOT
+    slot: 12
+    display_name: '&e&lVIP'
+    lore:
+      - '&7Required rank: MONSTER'
+      - '&eRequired relic: &aSigillo Maledetto (D)'
+      - '&ePrice: &6$100,000'
+      - ''
+      - '&aClick to promote'
+    left_click_commands:
+      - '[console] rankup %player_name% vip'
+      - '[close]'
+
+  mvp:
+    material: DIAMOND
+    slot: 14
+    display_name: '&b&lMVP'
+    lore:
+      - '&7Required rank: VIP'
+      - '&eRequired relic: &9Anima Cristallizzata (C)'
+      - '&ePrice: &6$250,000'
+      - ''
+      - '&aClick to promote'
+    left_click_commands:
+      - '[console] rankup %player_name% mvp'
+      - '[close]'
+
+  lord:
+    material: DIAMOND_BLOCK
+    slot: 16
+    display_name: '&6&lLORD'
+    lore:
+      - '&7Required rank: MVP'
+      - '&eRequired relic: &bOcchio Dimensionale (B)'
+      - '&ePrice: &6$500,000'
+      - ''
+      - '&aClick to promote'
+    left_click_commands:
+      - '[console] rankup %player_name% lord'
+      - '[close]'
+
+  heavenly:
+    material: NETHER_STAR
+    slot: 20
+    display_name: '&b&lHEAVENLY'
+    lore:
+      - '&7Required rank: LORD'
+      - '&eRequired relic: &5Corona del Sovrano (A)'
+      - '&ePrice: &6$1,000,000'
+      - ''
+      - '&aClick to promote'
+    left_click_commands:
+      - '[console] rankup %player_name% heavenly'
+      - '[close]'
+
+  demon:
+    material: BLAZE_POWDER
+    slot: 22
+    display_name: '&c&lDEMON'
+    lore:
+      - '&7Required rank: HEAVENLY'
+      - '&eRequired relic: &cCuore dell''Abisso (SS)'
+      - '&ePrice: &6$2,000,000'
+      - ''
+      - '&aClick to promote'
+    left_click_commands:
+      - '[console] rankup %player_name% demon'
+      - '[close]'
+
+  honored:
+    material: END_CRYSTAL
+    slot: 24
+    display_name: '&5&lTHE HONORED ONE'
+    lore:
+      - '&7Required rank: DEMON'
+      - '&eRequired relic: &5Cuore del Monarca delle Ombre (SSS)'
+      - '&ePrice: &6$5,000,000'
+      - ''
+      - '&d&lTHE FINAL RANK'
+      - '&cOnly one player can claim this rank.'
+      - ''
+      - '&aClick to promote'
+    left_click_commands:
+      - '[console] rankup %player_name% thehonoredone'
+      - '[close]'
+
+  close:
+    material: BARRIER
+    slot: 40
+    display_name: '&c&lCLOSE'
+    left_click_commands:
+      - '[close]'
+
+  filler:
+    material: BLACK_STAINED_GLASS_PANE
+    display_name: ' '
+    slots:
+      - 0-8
+      - 9
+      - 11
+      - 13
+      - 15
+      - 17-19
+      - 21
+      - 23
+      - 25-39
+      - 41-44
