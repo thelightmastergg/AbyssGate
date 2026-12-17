@@ -36,6 +36,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
@@ -804,6 +805,25 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         state.set("boss.army-count", 0);
         monarchId = null;
         if (monarchBar != null) { monarchBar.removeAll(); monarchBar = null; }
+    }
+
+    // Chunks may be unloaded when the 4-hour timer expires. Remove stale dungeon
+    // mobs as soon as those chunks are loaded again.
+    @EventHandler
+    public void onDungeonChunkLoad(ChunkLoadEvent event) {
+        long expiresAt = state.getLong("expires-at", 0L);
+        boolean expired = expiresAt > 0L && System.currentTimeMillis() >= expiresAt;
+        if (state.getBoolean("active") && !expired) return;
+        for (Entity entity : event.getChunk().getEntities()) {
+            var pdc = entity.getPersistentDataContainer();
+            if (pdc.has(shadowWarriorKey, PersistentDataType.BYTE)
+                || pdc.has(room2MobKey, PersistentDataType.BYTE)
+                || pdc.has(room3MobKey, PersistentDataType.BYTE)
+                || pdc.has(room4MobKey, PersistentDataType.BYTE)
+                || pdc.has(monarchKey, PersistentDataType.BYTE)) {
+                entity.remove();
+            }
+        }
     }
 
     // Runs on startup and every minute. System.currentTimeMillis() means the timer
