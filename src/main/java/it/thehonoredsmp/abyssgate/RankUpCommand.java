@@ -109,7 +109,9 @@ public final class RankUpCommand implements CommandExecutor {
             return;
         }
         String current = user.getPrimaryGroup().toLowerCase(java.util.Locale.ROOT);
-        if (!current.equals(step.previous())) {
+        boolean validPrevious = current.equals(step.previous())
+            || (step.target().equals("monster") && current.equals("default"));
+        if (!validPrevious) {
             player.sendMessage("§cPer ottenere questo rank devi essere §e" + step.previous().toUpperCase() + "§c. Rank attuale: §e" + current.toUpperCase());
             processing.remove(player.getUniqueId());
             return;
