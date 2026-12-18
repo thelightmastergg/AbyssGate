@@ -812,6 +812,18 @@ public final class AbyssGate extends JavaPlugin implements Listener {
                 int distance = random.nextInt(700, 1601);
                 int x = spawn.getBlockX() + (int)Math.round(Math.cos(angle) * distance) - width / 2;
                 int z = spawn.getBlockZ() + (int)Math.round(Math.sin(angle) * distance) - depth / 2;
+                // Never synchronously generate/load chunks during the automatic search.
+                int minChunkX = Math.floorDiv(x, 16);
+                int maxChunkX = Math.floorDiv(x + width - 1, 16);
+                int minChunkZ = Math.floorDiv(z, 16);
+                int maxChunkZ = Math.floorDiv(z + depth - 1, 16);
+                boolean chunksLoaded = true;
+                for (int cx = minChunkX; cx <= maxChunkX && chunksLoaded; cx++) {
+                    for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                        if (!world.isChunkLoaded(cx, cz)) { chunksLoaded = false; break; }
+                    }
+                }
+                if (!chunksLoaded) continue;
                 int y = world.getHighestBlockYAt(x + width / 2, z + depth / 2) - 1;
 
                 if (y < world.getMinHeight() + 2 || y + height >= world.getMaxHeight() - 4) continue;
@@ -907,7 +919,10 @@ public final class AbyssGate extends JavaPlugin implements Listener {
             try (ClipboardWriter writer = BuiltInClipboardFormat.SPONGE_SCHEMATIC.getWriter(new FileOutputStream(backupFile))) { writer.write(backup); }
         }
         Clipboard schematic = readSchematic(schematicFile);
-        try (EditSession edit = WorldEdit.getInstance().newEditSession(BukkitAdapter.adapt(world))) {
+        try (EditSession edit = WorldEdit.getInstance().newEditSessionBuilder()
+                .world(BukkitAdapter.adapt(world))
+                .fastMode(true)
+                .build()) {
             Operations.complete(new ClipboardHolder(schematic).createPaste(edit).to(BlockVector3.at(x, y, z)).ignoreAirBlocks(false).build());
         }
         placeColoredCore(world, x, y, z, rank);
