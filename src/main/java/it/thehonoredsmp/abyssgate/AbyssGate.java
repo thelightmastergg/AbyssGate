@@ -921,8 +921,7 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         Clipboard schematic = readSchematic(schematicFile);
         try (EditSession edit = WorldEdit.getInstance().newEditSessionBuilder()
                 .world(BukkitAdapter.adapt(world))
-                .fastMode(true)
-                .build()) {
+                                .build()) {
             Operations.complete(new ClipboardHolder(schematic).createPaste(edit).to(BlockVector3.at(x, y, z)).ignoreAirBlocks(false).build());
         }
         placeColoredCore(world, x, y, z, rank);
