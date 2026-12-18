@@ -55,6 +55,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.Set;
+import java.util.HashSet;
 
 public final class AbyssGate extends JavaPlugin implements Listener {
     private File dataDir, backupFile, stateFile;
@@ -100,8 +103,14 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         startMonarchBarTask();
         Bukkit.getPluginManager().registerEvents(this, this);
         // Absolute wall-clock expiry: downtime is included, not paused.
-        Bukkit.getScheduler().runTaskLater(this, this::checkDungeonExpiry, 40L);
-        Bukkit.getScheduler().runTaskTimer(this, this::checkDungeonExpiry, 1200L, 1200L);
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            checkDungeonExpiry();
+            checkAutoPortal();
+        }, 40L);
+        Bukkit.getScheduler().runTaskTimer(this, () -> {
+            checkDungeonExpiry();
+            checkAutoPortal();
+        }, 1200L, 1200L);
         getLogger().info("AbyssGate ready. WorldEdit schematic helper enabled.");
     }
 
@@ -765,6 +774,118 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         }
     }
 
+    // Automatically maintains one randomly placed portal in the main world.
+    private void checkAutoPortal() {
+        if (state.getBoolean("active")) return;
+        long nextAt = state.getLong("next-portal-at", 0L);
+        if (nextAt == 0L) {
+            nextAt = System.currentTimeMillis();
+            state.set("next-portal-at", nextAt);
+            saveState();
+        }
+        if (System.currentTimeMillis() < nextAt) return;
+
+        World world = Bukkit.getWorld("world");
+        if (world == null) {
+            state.set("next-portal-at", System.currentTimeMillis() + 300_000L);
+            saveState();
+            getLogger().warning("Automatic portal delayed: world 'world' is not loaded.");
+            return;
+        }
+        File schematicFile = new File(Bukkit.getWorldContainer(), "plugins/WorldEdit/schematics/SkullNPv12-63.schem");
+        if (!schematicFile.isFile()) {
+            state.set("next-portal-at", System.currentTimeMillis() + 300_000L);
+            saveState();
+            getLogger().warning("Automatic portal delayed: dungeon schematic not found.");
+            return;
+        }
+
+        try {
+            Clipboard clipboard = readSchematic(schematicFile);
+            BlockVector3 dimensions = clipboard.getDimensions();
+            int width = dimensions.getBlockX(), height = dimensions.getBlockY(), depth = dimensions.getBlockZ();
+            Location spawn = world.getSpawnLocation();
+            ThreadLocalRandom random = ThreadLocalRandom.current();
+
+            for (int attempt = 0; attempt < 18; attempt++) {
+                double angle = random.nextDouble(0.0, Math.PI * 2.0);
+                int distance = random.nextInt(700, 1601);
+                int x = spawn.getBlockX() + (int)Math.round(Math.cos(angle) * distance) - width / 2;
+                int z = spawn.getBlockZ() + (int)Math.round(Math.sin(angle) * distance) - depth / 2;
+                int y = world.getHighestBlockYAt(x + width / 2, z + depth / 2) - 1;
+
+                if (y < world.getMinHeight() + 2 || y + height >= world.getMaxHeight() - 4) continue;
+                Location center = new Location(world, x + width / 2.0, y, z + depth / 2.0);
+                if (!world.getWorldBorder().isInside(center)) continue;
+
+                boolean safe = true;
+                for (int dx = 0; dx < width && safe; dx++) {
+                    for (int dy = 0; dy < height && safe; dy++) {
+                        for (int dz = 0; dz < depth; dz++) {
+                            var block = world.getBlockAt(x + dx, y + dy, z + dz);
+                            Material type = block.getType();
+                            if (block.getState() instanceof org.bukkit.block.TileState
+                                || (!type.isAir() && !isNaturalTerrain(type))) {
+                                safe = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (!safe) continue;
+
+                for (Entity entity : world.getNearbyEntities(
+                    new org.bukkit.util.BoundingBox(x, y, z, x + width, y + height, z + depth))) {
+                    if (entity instanceof org.bukkit.entity.Player) { safe = false; break; }
+                }
+                if (!safe) continue;
+
+                String rank = randomPortalRank();
+                paste(world, x, y, z, rank);
+                getLogger().info("Automatic " + rank + "-rank portal opened in world at " + x + ", " + y + ", " + z);
+                return;
+            }
+            state.set("next-portal-at", System.currentTimeMillis() + 300_000L);
+            saveState();
+            getLogger().warning("No safe natural location found for the automatic portal; retrying in 5 minutes.");
+        } catch (Exception ex) {
+            state.set("next-portal-at", System.currentTimeMillis() + 300_000L);
+            saveState();
+            getLogger().severe("Automatic portal creation failed; retrying in 5 minutes: " + ex.getMessage());
+        }
+    }
+
+    private boolean isNaturalTerrain(Material type) {
+        return type == Material.STONE || type == Material.DEEPSLATE || type == Material.DIRT
+            || type == Material.GRASS_BLOCK || type == Material.COARSE_DIRT || type == Material.ROOTED_DIRT
+            || type == Material.PODZOL || type == Material.MYCELIUM || type == Material.MUD
+            || type == Material.CLAY || type == Material.GRAVEL || type == Material.SAND
+            || type == Material.RED_SAND || type == Material.SANDSTONE || type == Material.RED_SANDSTONE
+            || type == Material.GRANITE || type == Material.DIORITE || type == Material.ANDESITE
+            || type == Material.TUFF || type == Material.CALCITE || type == Material.DRIPSTONE_BLOCK
+            || type == Material.MOSS_BLOCK || type == Material.SNOW || type == Material.SNOW_BLOCK
+            || type == Material.ICE || type == Material.PACKED_ICE || type == Material.BLUE_ICE
+            || type == Material.OAK_LOG || type == Material.SPRUCE_LOG || type == Material.BIRCH_LOG
+            || type == Material.JUNGLE_LOG || type == Material.ACACIA_LOG || type == Material.DARK_OAK_LOG
+            || type == Material.MANGROVE_LOG || type == Material.CHERRY_LOG || type == Material.OAK_LEAVES
+            || type == Material.SPRUCE_LEAVES || type == Material.BIRCH_LEAVES || type == Material.JUNGLE_LEAVES
+            || type == Material.ACACIA_LEAVES || type == Material.DARK_OAK_LEAVES
+            || type == Material.MANGROVE_LEAVES || type == Material.CHERRY_LEAVES
+            || type == Material.AIR || type == Material.CAVE_AIR || type == Material.VOID_AIR;
+    }
+
+    private String randomPortalRank() {
+        int roll = ThreadLocalRandom.current().nextInt(100);
+        if (roll < 30) return "E";
+        if (roll < 54) return "D";
+        if (roll < 72) return "C";
+        if (roll < 84) return "B";
+        if (roll < 92) return "A";
+        if (roll < 97) return "S";
+        if (roll < 99) return "SS";
+        return "SSS";
+    }
+
     private void paste(World world, int x, int y, int z, String rank) throws Exception {
         if (state.getBoolean("active")) throw new IllegalStateException("Esiste già una dungeon attiva. Chiudila prima di crearne un'altra.");
         File schematicFile = new File(Bukkit.getWorldContainer(), "plugins/WorldEdit/schematics/SkullNPv12-63.schem");
@@ -796,6 +917,7 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         state.set("world", world.getName()); state.set("x", x); state.set("y", y); state.set("z", z);
         state.set("rank", rank); state.set("created-at", System.currentTimeMillis());
         state.set("expires-at", System.currentTimeMillis() + DUNGEON_DURATION_MILLIS);
+        state.set("next-portal-at", System.currentTimeMillis() + DUNGEON_DURATION_MILLIS);
         saveState();
     }
 
@@ -815,7 +937,9 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         state.set("backup-file", null);
         resetDungeonProgress();
         state.set("active", false); state.set("boss-defeated", false); state.set("expires-at", 0L);
-        state.set("world", null); saveState();
+        state.set("world", null);
+        state.set("next-portal-at", System.currentTimeMillis());
+        saveState();
     }
 
 
