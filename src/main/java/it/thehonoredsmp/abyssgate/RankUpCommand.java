@@ -112,7 +112,13 @@ public final class RankUpCommand implements CommandExecutor {
         boolean validPrevious = current.equals(step.previous())
             || (step.target().equals("monster") && current.equals("default"));
         if (!validPrevious) {
-            player.sendMessage("§cPer ottenere questo rank devi essere §e" + step.previous().toUpperCase() + "§c. Rank attuale: §e" + current.toUpperCase());
+            int currentLevel = rankLevel(current);
+            int requiredLevel = rankLevel(step.previous());
+            if (currentLevel > requiredLevel) {
+                rankMessage(player, "§cPromozione non disponibile", "§7Hai già un rank superiore a §e" + rankDisplay(step.target()) + "§7.", "§7Rank attuale: §f" + rankDisplay(current) + "§7.");
+            } else {
+                rankMessage(player, "§cRequisito di rank mancante", "§7Per ottenere §e" + rankDisplay(step.target()) + "§7 devi essere §f" + rankDisplay(step.previous()) + "§7.", "§7Rank attuale: §f" + rankDisplay(current) + "§7.");
+            }
             processing.remove(player.getUniqueId());
             return;
         }
@@ -132,12 +138,12 @@ public final class RankUpCommand implements CommandExecutor {
 
         int relicSlot = findRelic(player, step.relicRank());
         if (relicSlot < 0) {
-            player.sendMessage("§cTi manca la reliquia richiesta: §e" + relicName(step.relicRank()) + "§c.");
+            rankMessage(player, "§cReliquia mancante", "§7Ti serve: §e" + relicName(step.relicRank()) + " §8(§f" + step.relicRank() + "§8)", "§7Controlla l'inventario e riprova.");
             processing.remove(player.getUniqueId());
             return;
         }
         if (!economy.has(player, step.price())) {
-            player.sendMessage("§cNon hai abbastanza denaro. Servono §6$" + String.format(java.util.Locale.US, "%,.0f", step.price()) + "§c.");
+            rankMessage(player, "§cSaldo insufficiente", "§7Prezzo richiesto: §6$" + String.format(java.util.Locale.US, "%,.0f", step.price()), "§7Accumula denaro e riprova.");
             processing.remove(player.getUniqueId());
             return;
         }
@@ -172,14 +178,50 @@ public final class RankUpCommand implements CommandExecutor {
                         try { honoredData.save(honoredFile); }
                         catch (IOException ex) { plugin.getLogger().severe("Could not save Honored One owner: " + ex); }
                     }
-                    player.sendTitle("§6§lRANK UP!", "§eSei diventato §f" + step.target().toUpperCase(), 10, 70, 20);
-                    player.sendMessage("§aPromozione completata! Nuovo rank: §e" + step.target().toUpperCase());
-                    player.sendMessage("§7Reliquia consumata: §f" + relicName(step.relicRank()) + " §8| §7Costo: §6$" + String.format(java.util.Locale.US, "%,.0f", step.price()));
+                    player.sendTitle("§6§lRANK UP!", "§eNuovo rank: §f" + rankDisplay(step.target()), 10, 80, 20);
+                    rankMessage(player, "§aPromozione completata!", "§7Nuovo rank: §e" + rankDisplay(step.target()) + "§7.", "§7Reliquia: §f" + relicName(step.relicRank()) + " §8• §7Costo: §6$" + String.format(java.util.Locale.US, "%,.0f", step.price()));
                     player.closeInventory();
                 }
                 processing.remove(player.getUniqueId());
             })
         );
+    }
+
+    private void rankMessage(Player player, String title, String line1, String line2) {
+        player.sendMessage("§8§m--------------------------------");
+        player.sendMessage("§6§l✦ RANK PROGRESSION");
+        player.sendMessage(title);
+        player.sendMessage(line1);
+        player.sendMessage(line2);
+        player.sendMessage("§8§m--------------------------------");
+    }
+
+    private int rankLevel(String rank) {
+        return switch (rank.toLowerCase(java.util.Locale.ROOT)) {
+            case "default", "dog" -> 0;
+            case "monster" -> 1;
+            case "vip" -> 2;
+            case "mvp" -> 3;
+            case "lord" -> 4;
+            case "heavenly" -> 5;
+            case "demon" -> 6;
+            case "thehonoredone" -> 7;
+            default -> -1;
+        };
+    }
+
+    private String rankDisplay(String rank) {
+        return switch (rank.toLowerCase(java.util.Locale.ROOT)) {
+            case "default", "dog" -> "Dog";
+            case "monster" -> "Monster";
+            case "vip" -> "VIP";
+            case "mvp" -> "MVP";
+            case "lord" -> "Lord";
+            case "heavenly" -> "Heavenly";
+            case "demon" -> "Demon";
+            case "thehonoredone" -> "The Honored One";
+            default -> rank;
+        };
     }
 
     private int findRelic(Player player, String rank) {
