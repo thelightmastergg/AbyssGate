@@ -88,6 +88,8 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         backupFile = new File(dataDir, "dungeon-backup.schem");
         stateFile = new File(dataDir, "state.yml");
         state = YamlConfiguration.loadConfiguration(stateFile);
+        String savedBackup = state.getString("backup-file");
+        if (savedBackup != null && !savedBackup.isBlank()) backupFile = new File(dataDir, savedBackup);
         shadowWarriorKey = new NamespacedKey(this, "room1_shadow_warrior");
         room2MobKey = new NamespacedKey(this, "room2_shadow_mob");
         room3MobKey = new NamespacedKey(this, "room3_shadow_mob");
@@ -764,8 +766,12 @@ public final class AbyssGate extends JavaPlugin implements Listener {
     }
 
     private void paste(World world, int x, int y, int z, String rank) throws Exception {
+        if (state.getBoolean("active")) throw new IllegalStateException("Esiste già una dungeon attiva. Chiudila prima di crearne un'altra.");
         File schematicFile = new File(Bukkit.getWorldContainer(), "plugins/WorldEdit/schematics/SkullNPv12-63.schem");
-        if (!backupFile.exists()) {
+        if (!schematicFile.isFile()) throw new IllegalStateException("Schematic non trovato: " + schematicFile.getPath());
+        backupFile = new File(dataDir, "dungeon-backup-" + world.getName().replaceAll("[^A-Za-z0-9._-]", "_") + "-" + x + "-" + y + "-" + z + ".schem");
+        if (backupFile.exists()) throw new IllegalStateException("Esiste già un backup per queste coordinate. Usa un'altra posizione o ripristina prima.");
+        {
             Clipboard source = readSchematic(schematicFile);
             BlockVector3 min = BlockVector3.at(x, y, z);
             BlockVector3 max = min.add(source.getDimensions()).subtract(BlockVector3.ONE);
@@ -786,6 +792,7 @@ public final class AbyssGate extends JavaPlugin implements Listener {
         placeColoredCore(world, x, y, z, rank);
         resetDungeonProgress();
         state.set("active", true); state.set("boss-defeated", false); state.set("boss.completed", false);
+        state.set("backup-file", backupFile.getName());
         state.set("world", world.getName()); state.set("x", x); state.set("y", y); state.set("z", z);
         state.set("rank", rank); state.set("created-at", System.currentTimeMillis());
         state.set("expires-at", System.currentTimeMillis() + DUNGEON_DURATION_MILLIS);
@@ -793,15 +800,19 @@ public final class AbyssGate extends JavaPlugin implements Listener {
     }
 
     private void restore() throws Exception {
-        if (!backupFile.exists()) throw new IllegalStateException("Backup non trovato: impossibile ripristinare.");
+        String savedBackup = state.getString("backup-file");
+        File restoreFile = (savedBackup == null || savedBackup.isBlank())
+            ? new File(dataDir, "dungeon-backup.schem") : new File(dataDir, savedBackup);
+        if (!restoreFile.isFile()) throw new IllegalStateException("Backup non trovato: " + restoreFile.getName());
         String worldName = state.getString("world");
         World world = Bukkit.getWorld(worldName);
         if (world == null) throw new IllegalStateException("Mondo salvato non caricato: " + worldName);
-        Clipboard backup = readSchematic(backupFile);
+        Clipboard backup = readSchematic(restoreFile);
         try (EditSession edit = WorldEdit.getInstance().newEditSession(BukkitAdapter.adapt(world))) {
             Operations.complete(new ClipboardHolder(backup).createPaste(edit).to(backup.getOrigin()).ignoreAirBlocks(false).build());
         }
-        backupFile.delete();
+        restoreFile.delete();
+        state.set("backup-file", null);
         resetDungeonProgress();
         state.set("active", false); state.set("boss-defeated", false); state.set("expires-at", 0L);
         state.set("world", null); saveState();
